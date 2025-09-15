@@ -6,6 +6,11 @@ import { Survey } from 'survey-react-ui';
 
 import 'survey-core/defaultV2.min.css';
 
+import {
+	getAuthToken,
+	getEmployeeId,
+	getFirstName
+} from '@/utils/authTokenHandler';
 import { useGeolocated } from 'react-geolocated';
 
 import { LogoutProps } from '@/types/AuthProps';
@@ -39,10 +44,10 @@ const SurveyComponent = ({ onLogout }: LogoutProps) => {
 
 	useEffect(() => {
 		// 1) Load from localStorage
-		const storedId = localStorage.getItem('employeeId');
-		const storedName = localStorage.getItem('firstName');
-		if (storedId) setEmployeeId(storedId);
-		if (storedName) setEmployeeName(storedName);
+		const storedEmployeeId = getEmployeeId();
+		const storedFirstName = getFirstName();
+		if (storedEmployeeId) setEmployeeId(storedEmployeeId);
+		if (storedFirstName) setEmployeeName(storedFirstName);
 
 		// 2) Check if referral is passed via location.state
 		const codeFromState = location.state?.referralCode;
@@ -62,12 +67,22 @@ const SurveyComponent = ({ onLogout }: LogoutProps) => {
 
 	async function validateReferralCode(code: string) {
 		try {
-			const res = await fetch(`/api/surveys/validate-ref/${code}`);
-			if (!res.ok) {
-				const errData = await res.json();
+			const token = getAuthToken();
+			const response = await fetch(`/api/surveys/validate-ref/${code}`, {
+				headers: { Authorization: `Bearer ${token}` }
+			});
+			if (!response.ok) {
+				if (response.status == 401) {
+					// Token Error, either expired or invalid for some other reason.
+					// Log out user so they can relogin to generate a new valid token
+					onLogout();
+					navigate('/login');
+					return;
+				}
+				const errData = await response.json();
 				alert(
 					errData.message ||
-						'Invalid referral code. Please check again.'
+					'Invalid referral code. Please check again.'
 				);
 				setReferredByCode(null);
 				setIsReferralValid(false);
@@ -100,7 +115,25 @@ const SurveyComponent = ({ onLogout }: LogoutProps) => {
 							type: 'dropdown',
 							name: 'location',
 							title: 'Please select location:',
-							choices: ['Location X', 'Location Y', 'Location Z'],
+							choices: [
+								'Arcadia Young Adult Shelter',
+								'Aurora Commons',
+								'Bellevue Library',
+								'Compass Day Center',
+								'Family Phone Line',
+								'Federal Way Day Center - CCS',
+								'Georgetown Food Bank St. Vincent de Paul',
+								'Highline United Methodist Church',
+								'Issaquah Community Hall',
+								'Kirkland Library',
+								'Maple Valley Food Bank',
+								'Overlake Christian Church',
+								'Ronald United Methodist Church',
+								'Seattle Veteran Center',
+								'Snoqualmie Valley - YMCA',
+								'Together Center',
+								'Vashon Island Food Bank'
+							],
 							isRequired: true
 						},
 						{
@@ -125,10 +158,57 @@ const SurveyComponent = ({ onLogout }: LogoutProps) => {
 						}
 					]
 				},
+				// Consent Page
+				{
+					name: 'consent_page',
+					title: 'Consent Confirmation',
+					elements: [
+						{
+							type: 'html',
+							name: 'consent-instructions',
+							html: '<div><strong>Please ask the respondent if they are above the age of 18. The survey will end if they are not at least 18 years old.</strong></div>'
+						},
+						{
+							type: 'radiogroup',
+							name: 'age_for_consent',
+							title: 'Is the respondent at least 18?',
+							choices: ['Yes', 'No'],
+							isRequired: true
+						},
+						{
+							type: 'html',
+							name: 'consent-note',
+							html: `<div><strong>Please read the following consent information out loud to the respondent and have them orally give their consent to you:</strong></div>
+        <p>Participation in research is voluntary. The decision to participate, or not participate, is entirely up to you. You have the right to decline to participate in, or withdraw from, this study at any point without penalty or loss of benefits to which you already receive or to which you are entitled.</p>
+        <p>This study has been explained to me and I understand. I volunteer to take part in this research. I have had the opportunity to ask questions. If I have questions later about the research, or if I have been harmed by participating in this study, I can contact one of the researchers listed on the first page of this consent form. If I have questions about my rights as a research subject, I can call the Human Subjects Division at (206) 543-0098. I will receive a copy of this consent form.</p>
+        <p><strong>Let the respondent know that the survey will end here if they do not give consent.</strong></p>`,
+							visibleIf: "{age_for_consent} = 'Yes'"
+						},
+						{
+							type: 'radiogroup',
+							name: 'consent_given',
+							title: 'Did the subject orally consent to participate?',
+							choices: ['Yes', 'No'],
+							isRequired: true,
+							visibleIf: "{age_for_consent} = 'Yes'"
+						}
+					],
+					triggers: [
+						{
+							type: 'complete',
+							expression: "{age_for_consent} = 'No'"
+						},
+						{
+							type: 'complete',
+							expression: "{consent_given} = 'No'"
+						}
+					]
+				},
 				// Pre-Screening Respondent
 				{
 					name: 'pre-screen-2',
 					title: 'Pre-Screening Questions - Respondent',
+					visibleIf: "{consent_given} = 'Yes'",
 					elements: [
 						{
 							type: 'html',
@@ -172,51 +252,6 @@ const SurveyComponent = ({ onLogout }: LogoutProps) => {
 							title: 'Can we message the respondent regarding survey results?',
 							choices: ['Yes', 'No'],
 							isRequired: true
-						}
-					]
-				},
-				{
-					name: 'consent_page',
-					title: 'Consent Confirmation',
-					elements: [
-						{
-							type: 'html',
-							name: 'consent-instructions',
-							html: '<div><strong>Please ask the respondent if they are above the age of 18. The survey will end if they are not at least 18 years old.</strong></div>'
-						},
-						{
-							type: 'radiogroup',
-							name: 'age_for_consent',
-							title: 'Is the respondent at least 18?',
-							choices: ['Yes', 'No'],
-							isRequired: true
-						},
-						{
-							type: 'html',
-							name: 'consent-note',
-							html: `<div><strong>Please read the following consent information out loud to the respondent and have them orally give their consent to you:</strong></div>
-        <p>Participation in research is voluntary. The decision to participate, or not participate, is entirely up to you. You have the right to decline to participate in, or withdraw from, this study at any point without penalty or loss of benefits to which you already receive or to which you are entitled.</p>
-        <p>This study has been explained to me and I understand. I volunteer to take part in this research. I have had the opportunity to ask questions. If I have questions later about the research, or if I have been harmed by participating in this study, I can contact one of the researchers listed on the first page of this consent form. If I have questions about my rights as a research subject, I can call the Human Subjects Division at (206) 543-0098. I will receive a copy of this consent form.</p>
-        <p><strong>Let the respondent know that the survey will end here if they do not give consent.</strong></p>`,
-							visibleIf: "{age_for_consent} = 'Yes'"
-						},
-						{
-							type: 'radiogroup',
-							name: 'consent_given',
-							title: 'Did the subject orally consent to participate?',
-							choices: ['Yes', 'No'],
-							isRequired: true,
-							visibleIf: "{age_for_consent} = 'Yes'"
-						}
-					],
-					triggers: [
-						{
-							type: 'complete',
-							expression: "{age_for_consent} = 'No'"
-						},
-						{
-							type: 'complete',
-							expression: "{consent_given} = 'No'"
 						}
 					]
 				},
@@ -571,7 +606,7 @@ const SurveyComponent = ({ onLogout }: LogoutProps) => {
 						},
 						{
 							type: 'dropdown',
-							name: 'ethnicity',
+							name: 'hispanic_latino',
 							title: 'Are you Hispanic/Latina/e/o?',
 							isRequired: true,
 							choices: [
@@ -911,9 +946,198 @@ const SurveyComponent = ({ onLogout }: LogoutProps) => {
 							]
 						},
 						{
-							type: 'text',
+							type: 'dropdown',
 							name: 'last_stable_loc',
-							title: 'Where did you live the last time you had stable housing such as an apartment or a house?'
+							title: 'Where did you live the last time you had stable housing such as an apartment or a house?',
+							choices: [
+								{ value: 'king', text: 'King County' },
+								{ value: 'wa', text: 'Washington State County (outside of King County)' },
+								{ value: 'us', text: 'United States (state outside of Washington State)' },
+								'Outside the United States',
+								'Choose not to answer',
+								'Do not know'
+							]
+						},
+						{
+							type: 'dropdown',
+							name: 'last_stable_loc_king',
+							title: 'Please specify:',
+							visibleIf: "{last_stable_loc} = 'king'",
+							choices: [
+								'Algona',
+								'Auburn',
+								'Bear Creek/Sammamish (Unincorporated)',
+								'Beaux Arts',
+								'Bellevue',
+								'Black Diamond',
+								'Bothell',
+								'Burien',
+								'Carnation',
+								'Clyde Hill',
+								'Covington',
+								'Data not collected', // ? user may be confused by this option
+								'Des Moines',
+								'Duvall',
+								'East Federal Way (Unincorporated)',
+								'East Renton (Unincorporated)',
+								'Enumclaw',
+								'Fairwood (Unincorporated)',
+								'Federal Way',
+								'Four Creeks/Tiger Mountain (Unincorporated)',
+								'Hunts Point',
+								'Issaquah',
+								'Kenmore',
+								'Kent',
+								'Kirkland',
+								'Lake Forest Park',
+								'Maple Valley',
+								'Medina',
+								'Mercer Island',
+								'Milton',
+								'Newcastle',
+								'Normandy Park',
+								'North Bend',
+								'North Highline (Unincorporated)',
+								'Pacific',
+								'Renton',
+								'Sammamish',
+								'Sea Tac',
+								'Seattle',
+								'Shoreline',
+								'Skykomish',
+								'Snoqualmie',
+								'Redmond',
+								'Snoqualmie Valley/Northeast',
+								'King County (Unincorporated)',
+								'Southeast King County (Unincorporated)',
+								'Tukwila',
+								'Vashon/Maury Island', // unincorporated area
+								'West Hill (Unincorporated)',
+								'Woodinville',
+								'Yarrow Point',
+								'Other / Unincorporated King County'
+							]
+						},
+						{
+							type: 'dropdown',
+							name: 'last_stable_loc_unincorporated',
+							title: 'Specify Other:',
+							showOtherItem: true,
+							visibleIf: "{last_stable_loc_king} = 'Other / Unincorporated King County'",
+							choices: [
+								'Bryn Mawr Skyway',
+								'White Center',
+								'South Park',
+								'Fairwood',
+								'East Renton Highlands',
+								'Cottage Lake',
+								'Fall City',
+								'Hobart',
+								'Union Hill'
+							]
+						},
+						{
+							type: 'dropdown',
+							name: 'last_stable_loc_wa',
+							title: 'Please specify:',
+							visibleIf: "{last_stable_loc} = 'wa'",
+							choices: [
+								'Adams',
+								'Asotin',
+								'Benton',
+								'Chelan',
+								'Clallam',
+								'Clark',
+								'Columbia',
+								'Cowlitz',
+								'Douglas',
+								'Ferry',
+								'Franklin',
+								'Garfield',
+								'Grant',
+								'Grays Harbor',
+								'Island',
+								'Jefferson',
+								'Kitsap',
+								'Kittititas',
+								'Klickitat',
+								'Lewis',
+								'Lincoln',
+								'Mason',
+								'Okanogan',
+								'Pacific',
+								'Pend Orellie',
+								'Pierce',
+								'San Juan (County)',
+								'Skagit',
+								'Skamania',
+								'Snohomish',
+								'Spokane',
+								'Stevens',
+								'Thurston',
+								'Wahkiakum',
+								'Walla Walla (County)',
+								'Whatcom',
+								'Whitman',
+								'Yakima (County)'
+							]
+						},
+						{
+							type: 'dropdown',
+							name: 'last_stable_loc_us',
+							title: 'Please specify which state:',
+							visibleIf: "{last_stable_loc} = 'us'",
+							choices: [
+								'Alabama',
+								'Alaska',
+								'Arizona',
+								'Arkansas',
+								'California',
+								'Colorado',
+								'Connecticut',
+								'Delaware',
+								'Florida',
+								'Georgia',
+								'Hawaii',
+								'Idaho',
+								'Illinois',
+								'Indiana',
+								'Iowa',
+								'Kansas',
+								'Kentucky',
+								'Louisiana',
+								'Maine',
+								'Maryland',
+								'Massachusetts',
+								'Michigan',
+								'Minnesota',
+								'Mississippi',
+								'Missouri',
+								'Montana',
+								'Nebraska',
+								'Nevada',
+								'New Hampshire',
+								'New Jersey',
+								'New Mexico',
+								'New York',
+								'North Carolina',
+								'North Dakota',
+								'Ohio',
+								'Oklahoma',
+								'Oregon',
+								'Pennsylvania',
+								'Rhode Island',
+								'South Carolina',
+								'South Dakota',
+								'Tennessee',
+								'Texas',
+								'Utah',
+								'Vermont',
+								'Virginia',
+								'West Virginia',
+								'Wisconsin',
+								'Wyoming'
+							]
 						},
 						{
 							type: 'dropdown',
@@ -1052,18 +1276,29 @@ const SurveyComponent = ({ onLogout }: LogoutProps) => {
 		const survey = new Model(surveyJson);
 		surveyRef.current = survey;
 
+		// Keep values for invisible/hidden questions (due to survey logic/conditionals)
+		survey.clearInvisibleValues = "none";
+
 		pushHistoryState(survey.currentPageNo);
 
+		// When survey page changes, update browser history
 		survey.onCurrentPageChanged.add(sender => {
 			const currentPageNo = sender.currentPageNo;
 			pushHistoryState(currentPageNo);
 		});
 
 		survey.onComplete.add(async sender => {
+			// handles all responses, including to unanswered questions
+			const finalResponses: Record<string, any> = {};
+			survey.getAllQuestions().forEach(q => {
+				// Do not set the values of html-type elements (e.g. text, instructions) to 'N/A'
+				if (q.getType() !== 'html') {
+					finalResponses[q.name] = sender.data[q.name] ?? "N/A";
+				}
+			});
+
 			const surveyData = {
-				employeeId: employeeId || 'TEST-ID',
-				employeeName: employeeName || 'Test User',
-				responses: sender.data || {},
+				responses: finalResponses || {},
 				referredByCode: isReferralValid ? referredByCode : null,
 				coords: coords || { latitude: 0, longitude: 0 }
 			};
@@ -1071,10 +1306,14 @@ const SurveyComponent = ({ onLogout }: LogoutProps) => {
 			console.log('Survey Submitted:', surveyData);
 
 			try {
-				console.log('Survey Data Being Sent:', surveyData);
+				console.log('Survey Data Being Sent:', surveyData); // Should we be printing survey data?
+				const token = getAuthToken();
 				const response = await fetch('/api/surveys/submit', {
 					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
+					headers: {
+						'Content-Type': 'application/json',
+						Authorization: `Bearer ${token}`
+					},
 					body: JSON.stringify(surveyData)
 				});
 
@@ -1085,6 +1324,12 @@ const SurveyComponent = ({ onLogout }: LogoutProps) => {
 					navigate('/qrcode', {
 						state: { referralCodes: data.referralCodes }
 					});
+				} else if (response.status == 401) {
+					// Token Error, either expired or invalid for some other reason.
+					// Log user out so they can relogin to generate a new valid token
+					onLogout();
+					navigate('/login');
+					return;
 				} else {
 					console.error(
 						'Error saving survey:',

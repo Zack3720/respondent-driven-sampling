@@ -20,20 +20,20 @@ import ViewProfile from '@/pages/Profile/ViewProfile';
 import ApplyReferral from '@/pages/QRCodeScan&Referral/ApplyReferral';
 import Signup from '@/pages/Signup/Signup';
 import SurveyEntryDashboard from '@/pages/SurveyEntryDashboard/SurveyEntryDashboard';
+import SurveyEdit from '@/pages/PastEntries/SurveyEdit';
+
+import { deleteAuthToken, hasAuthToken } from './utils/authTokenHandler';
 
 function App() {
-	const [isLoggedIn, setIsLoggedIn] = useState<boolean>(
-		localStorage.getItem('isLoggedIn') === 'true'
-	);
+	const [isLoggedIn, setIsLoggedIn] = useState<boolean>(hasAuthToken());
 
 	const handleLogin = () => {
 		setIsLoggedIn(true);
-		localStorage.setItem('isLoggedIn', 'true');
 	};
 
 	const handleLogout = () => {
 		setIsLoggedIn(false);
-		localStorage.clear();
+		deleteAuthToken();
 	};
 
 	return (
@@ -130,6 +130,16 @@ function App() {
 					element={
 						isLoggedIn ? (
 							<SurveyDetails onLogout={handleLogout} />
+						) : (
+							<Navigate replace to="/login" />
+						)
+					}
+				/>
+				<Route
+					path="/survey/:id/edit"
+					element={
+						isLoggedIn ? (
+							<SurveyEdit />
 						) : (
 							<Navigate replace to="/login" />
 						)
